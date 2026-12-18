@@ -1,12 +1,10 @@
+
 --[[
-	LUNAR MENU — v2.7.0
-	+ create_spear resolved from Framework or the new sibling client module
-	+ SpearReplicationHit fixed to the new 2-argument signature
-	+ Throwables built by cloning (no more reparenting = holding still works)
-	+ Missing-model guards so throws can't error
-	+ Powered throw flag (new 1.25x velocity param)
-	+ Builder axis arrows implemented (Construct no longer crashes)
-	+ Ragdoll controls, extra wellness stats
+	LUNAR MENU — v2.6.2
+	+ Builder/structure system rolled back to the v2.2.0 implementation
+	+ Everything else unchanged (ESP, item stats, mobile buttons, theme, config)
+	+ "Browse Items" added next to the throwable name
+	+ Build Line / Place Trap / Spread Attack are buttons, not switches
 ]]--
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -68,44 +66,8 @@ local function safeRequire(parent, ...)
 end
 
 local Framework = safeRequire(ReplicatedStorage, "Modules", "Game", "Framework")
-if type(Framework) ~= "table" then Framework = {} end
-if type(Framework.FX_Blood) ~= "function" then Framework.FX_Blood = function() end end
-
--- create_spear used to live on Framework; the update moved it into a sibling
--- client module. Resolve it from wherever it actually is.
-local function resolveCreateSpear()
-	if type(Framework.create_spear) == "function" then return Framework.create_spear end
-	for _, path in ipairs({
-		{ "Modules", "Game", "client" },
-		{ "Modules", "Game", "Client" },
-		{ "Modules", "Game", "Framework", "client" },
-	}) do
-		local mod = safeRequire(ReplicatedStorage, table.unpack(path))
-		if type(mod) == "table" and type(mod.create_spear) == "function" then
-			Framework.create_spear = mod.create_spear
-			return mod.create_spear
-		end
-	end
-	local gameFolder = waitChild(ReplicatedStorage, "Modules", "Game")
-	if gameFolder then
-		for _, child in ipairs(gameFolder:GetChildren()) do
-			if child:IsA("ModuleScript") then
-				local ok, mod = pcall(require, child)
-				if ok and type(mod) == "table" and type(mod.create_spear) == "function" then
-					Framework.create_spear = mod.create_spear
-					return mod.create_spear
-				end
-			end
-		end
-	end
-	return nil
-end
-
-local RESOLVED_CREATE_SPEAR = resolveCreateSpear()
-if type(RESOLVED_CREATE_SPEAR) == "function" then
-	Framework.create_spear = RESOLVED_CREATE_SPEAR
-else
-	Framework.create_spear = function() end
+if type(Framework) ~= "table" then
+	Framework = { FX_Blood = function() end, create_spear = function() end }
 end
 
 local ItemStats = safeRequire(ReplicatedStorage, "Modules", "Game", "ItemStats") or {}
@@ -282,7 +244,7 @@ end
 ----------------------------------------------------
 local LOGO_ID = "rbxassetid://8498174594"
 local KEYBIND_IMG = "rbxassetid://126810011338788"
-local VERSION = "v2.7.0"
+local VERSION = "v2.6.2"
 
 local function make(class, props, parent)
 	local i = Instance.new(class)
@@ -441,59 +403,6 @@ local buildState = {
 }
 
 ----------------------------------------------------
--- AXIS ARROWS (were referenced but never defined)
-----------------------------------------------------
-local AXIS_COLORS = {
-	X = Color3.fromRGB(255, 90, 90),
-	Y = Color3.fromRGB(90, 255, 120),
-	Z = Color3.fromRGB(90, 160, 255),
-}
-local AXIS_LIST = { "X", "Y", "Z" }
-
-local function createAxisArrows(parent, length)
-	local list = {}
-	for _, ax in ipairs(AXIS_LIST) do
-		local part = Instance.new("Part")
-		part.Name = "AxisArrow_" .. ax
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		part.CastShadow = false
-		part.Material = Enum.Material.Neon
-		part.Color = AXIS_COLORS[ax]
-		part.Transparency = 0.4
-		part.Size = Vector3.new(0.12, 0.12, math.max(length or 3, 0.6))
-		part.Parent = parent
-		list[ax] = part
-	end
-	return list
-end
-
-local function updateAxisArrows(list, cf, size, scale)
-	if not list then return end
-	scale = scale or 0.4
-	local half = (size or Vector3.new(4, 4, 4)) * 0.5
-	local longest = math.max(size and size.X or 4, size and size.Y or 4, size and size.Z or 4)
-	local len = math.max(longest * scale, 0.6)
-	for _, ax in ipairs(AXIS_LIST) do
-		local part = list[ax]
-		if part and part.Parent then
-			local dir = (ax == "X" and cf.RightVector) or (ax == "Y" and cf.UpVector) or cf.LookVector
-			local origin = cf.Position + dir * (half[ax] + 0.05)
-			part.Size = Vector3.new(0.12, 0.12, len)
-			part.CFrame = CFrame.lookAt(origin + dir * (len / 2), origin + dir * (len + 1))
-		end
-	end
-end
-
-local function clearAxisArrows(list)
-	for _, part in pairs(list or {}) do
-		if part and part.Parent then part:Destroy() end
-	end
-end
-
-----------------------------------------------------
 -- AUTO COMPLETE CONFIG
 ----------------------------------------------------
 local AUTO_MATERIALS = { "Stick", "Fiber", "Rope Fiber", "Mud", "Branch" }
@@ -538,28 +447,6 @@ local function getStructureByName(modelName)
 	return nil
 end
 
-local function resolveAssetModel(name)
-	if not name or name == "" then return nil end
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	if not assets then return nil end
-	local items = assets:FindFirstChild("Items")
-	local im = items and items:FindFirstChild("ItemModels")
-	if im then
-		local direct = im:FindFirstChild(name)
-		if direct then return direct end
-		local th = im:FindFirstChild("Throwables")
-		if th and th:FindFirstChild(name) then return th[name] end
-	end
-	local structures = assets:FindFirstChild("Structures")
-	if structures then
-		local direct = structures:FindFirstChild(name)
-		if direct then return direct end
-		local th = structures:FindFirstChild("Throwables")
-		if th and th:FindFirstChild(name) then return th[name] end
-	end
-	return nil
-end
-
 local function getThrowableModel(name)
 	if not name or name == "" then return nil end
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -567,20 +454,6 @@ local function getThrowableModel(name)
 	local im = items and items:FindFirstChild("ItemModels")
 	local th = im and im:FindFirstChild("Throwables")
 	return th and th:FindFirstChild(name)
-end
-
-local function getThrowablesFolder(create)
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local items = assets and assets:FindFirstChild("Items")
-	local im = items and items:FindFirstChild("ItemModels")
-	if not im then return nil end
-	local th = im:FindFirstChild("Throwables")
-	if not th and create then
-		th = Instance.new("Folder")
-		th.Name = "Throwables"
-		th.Parent = im
-	end
-	return th
 end
 
 local function ensurePrimaryPart(model)
@@ -604,73 +477,46 @@ local function applyThrowableStats(itemName)
 		}
 	else
 		stats.CanThrow = true
-		if type(stats.Velocity) ~= "number" or stats.Velocity <= 0 then stats.Velocity = 350 end
+		stats.Velocity = stats.Velocity or 350
 		stats.DamagePerThrow = stats.DamagePerThrow or stats.Damage or 45
 		stats.Range = stats.Range or 100
 		stats.Cooldown = stats.Cooldown or 0.1
 	end
 end
 
--- ensures a throwable model exists for `name` and returns true when it does.
--- The new create_spear does Throwables:FindFirstChild(name):Clone(), so a
--- missing model is a hard error rather than a silent no-op.
-local function canThrowItem(name)
-	if not name or name == "" then return false end
-	applyThrowableStats(name)
-	local existing = getThrowableModel(name)
-	if existing then
-		ensurePrimaryPart(existing)
-		return true
-	end
-	local src = resolveAssetModel(name)
-	if src and src:IsA("Model") then
-		local folder = getThrowablesFolder(true)
-		if folder then
-			local clone = src:Clone()
-			clone.Name = name
-			ensurePrimaryPart(clone)
-			clone.Parent = folder
-			return true
-		end
-	end
-	return false
-end
-
--- clones models into Throwables instead of reparenting them, so the game's own
--- HoldModel / PlaceModel lookups keep working
 local function setupAllItemsAsThrowables()
-	local folder = getThrowablesFolder(true)
-	if not folder then return end
+	local assetsFolder = ReplicatedStorage:FindFirstChild("Assets")
+	local itemsFolder = assetsFolder and assetsFolder:FindFirstChild("Items")
+	if not itemsFolder then return end
 
-	local names = {}
-	for name in pairs(ItemStats) do
-		if type(name) == "string" and name ~= "" then names[name] = true end
+	local itemModelsFolder = itemsFolder:FindFirstChild("ItemModels") or Instance.new("Folder", itemsFolder)
+	itemModelsFolder.Name = "ItemModels"
+	local throwablesFolder = itemModelsFolder:FindFirstChild("Throwables")
+	if not throwablesFolder then
+		throwablesFolder = Instance.new("Folder", itemModelsFolder)
+		throwablesFolder.Name = "Throwables"
 	end
 
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local items = assets and assets:FindFirstChild("Items")
-	local im = items and items:FindFirstChild("ItemModels")
-	if im then
-		for _, d in ipairs(im:GetDescendants()) do
-			if d:IsA("Model") and d.Parent ~= folder then names[d.Name] = true end
-		end
-	end
-
-	for name in pairs(names) do
-		if not folder:FindFirstChild(name) then
-			local src = resolveAssetModel(name)
-			if src and src:IsA("Model") then
-				local clone = src:Clone()
-				clone.Name = name
-				ensurePrimaryPart(clone)
-				clone.Parent = folder
+	local function processFolder(parentFolder)
+		for _, item in ipairs(parentFolder:GetChildren()) do
+			if item ~= throwablesFolder then
+				if item:IsA("Model") then
+					ensurePrimaryPart(item); applyThrowableStats(item.Name); item.Parent = throwablesFolder
+				elseif item:IsA("Folder") then
+					processFolder(item)
+				end
 			end
 		end
-		applyThrowableStats(name)
 	end
+	processFolder(itemModelsFolder)
 
-	for _, d in ipairs(folder:GetChildren()) do
-		if d:IsA("Model") then ensurePrimaryPart(d) end
+	for _, instance in ipairs(ReplicatedStorage:GetDescendants()) do
+		if instance:IsA("Model") and instance.Parent ~= throwablesFolder then
+			local parentName = instance.Parent and instance.Parent.Name:lower() or ""
+			if not string.find(parentName, "structure") and not instance:FindFirstChildOfClass("Humanoid") then
+				ensurePrimaryPart(instance); applyThrowableStats(instance.Name); instance.Parent = throwablesFolder
+			end
+		end
 	end
 end
 
@@ -720,8 +566,6 @@ end
 ----------------------------------------------------
 -- FX / NOTIFICATION
 ----------------------------------------------------
--- NOTE: SpearReplicationHit now takes (data, humanoid) — the item name is no
--- longer sent. Passing it third shifted the humanoid and broke the server call.
 local function triggerMultiImpactFX(hitInstance, hitPos)
 	local targetCharacter = hitInstance and hitInstance:FindFirstAncestorOfClass("Model")
 	local headOrTorso = targetCharacter and (targetCharacter:FindFirstChild("Head") or targetCharacter:FindFirstChild("HumanoidRootPart"))
@@ -737,7 +581,7 @@ local function triggerMultiImpactFX(hitInstance, hitPos)
 			position = hitPos, cframe = CFrame.new(hitPos),
 			hitPart = headOrTorso or hitInstance,
 			startPosition = hitPos + Vector3.new(0, 10, 0)
-		}, targetHumanoid)
+		}, currentThrowableName, targetHumanoid)
 	end
 end
 
@@ -1106,11 +950,10 @@ local function spawnTracer(a, b)
 	Debris:AddItem(part, 0.18)
 end
 
--- signature now carries a 6th "powered" argument through to the real function
 local originalCreateSpear = Framework.create_spear
-Framework.create_spear = function(item, char, startPos, targetPos, noRepl, powered)
+Framework.create_spear = function(item, char, startPos, targetPos, noRepl)
 	if not (spearMode.visualOnly or spearMode.noVisual) then
-		return originalCreateSpear(item, char, startPos, targetPos, noRepl, powered)
+		return originalCreateSpear(item, char, startPos, targetPos, noRepl)
 	end
 	ensureHookSupport()
 	if spearMode.noVisual then spawnTracer(startPos, targetPos); return end
@@ -1118,7 +961,7 @@ Framework.create_spear = function(item, char, startPos, targetPos, noRepl, power
 		local fromUs = checkcaller and checkcaller() or true
 		if fromUs then ThrownSpearReplication:FireServer(item, char, startPos, targetPos) end
 	end
-	return originalCreateSpear(item, char, startPos, targetPos, spearMode.visualOnly and true or noRepl, powered)
+	return originalCreateSpear(item, char, startPos, targetPos, spearMode.visualOnly and true or noRepl)
 end
 
 if hookmetamethod and getnamecallmethod and newcclosure then
@@ -1208,7 +1051,6 @@ local throwCount     = 1
 local throwShape     = "Box"
 local throwCustom    = {}
 local throwDelay     = 0.05
-local poweredThrow   = false
 local THROW_SPREAD   = 2.2
 
 local protectExtras = { Radius = 35, Interval = 2, CustomItem = "", Count = 1, Delay = 0.08 }
@@ -1664,12 +1506,11 @@ local function spreadThrowOnce()
 	local root = ch and ch:FindFirstChild("HumanoidRootPart")
 	if not root or not root.Parent then return end
 	local item = (spreadCfg.CustomItem ~= "" and spreadCfg.CustomItem) or currentThrowableName
-	if not canThrowItem(item) then return end
 	local origin = root.Position
 	local targetPos, hitPart, hum = spreadPickTarget(origin)
 	local spawnPos = origin + Vector3.new(0, 5, 0)
 		+ Vector3.new((math.random() - 0.5) * 4, (math.random() - 0.5) * 2, (math.random() - 0.5) * 4)
-	Framework.create_spear(item, ch, spawnPos, targetPos, false, poweredThrow)
+	Framework.create_spear(item, ch, spawnPos, targetPos, false)
 	if hitPart and hum and SpearReplicationHit then
 		task.spawn(function()
 			if hum.Parent and hitPart.Parent then
@@ -1677,7 +1518,7 @@ local function spreadThrowOnce()
 				SpearReplicationHit:FireServer({
 					position = targetPos, cframe = CFrame.new(targetPos),
 					hitPart = hitPart, startPosition = spawnPos
-				}, hum)
+				}, item, hum)
 			end
 		end)
 	end
@@ -1738,21 +1579,17 @@ end
 local function throwAt(targetPos, hitInstance, countOverride, itemOverride, delayOverride)
 	local ch = LocalPlayer.Character
 	local hrp = ch and ch:FindFirstChild("HumanoidRootPart"); if not hrp then return end
-	local item = itemOverride or currentThrowableName
-	if not canThrowItem(item) then
-		showNotification("No throwable model for " .. tostring(item), 1.8)
-		return
-	end
 	local count = countOverride or throwCount
 	local offsets = buildShapeOffsets(count)
 	local c = getCamera()
+	local item = itemOverride or currentThrowableName
 	local d = delayOverride or throwDelay
 	task.spawn(function()
 		for _, o in ipairs(offsets) do
 			local spawnPos = hrp.Position + Vector3.new(0, 5, 0)
 				+ c.CFrame.RightVector * (o.X * THROW_SPREAD)
 				+ c.CFrame.UpVector * (o.Y * THROW_SPREAD)
-			Framework.create_spear(item, ch, spawnPos, targetPos, false, poweredThrow)
+			Framework.create_spear(item, ch, spawnPos, targetPos, false)
 			task.wait(d)
 		end
 		task.wait(0.25)
@@ -3329,11 +3166,9 @@ createMasterUI = function()
 			local amt = tonumber(box.Text) or 10
 			local done = 0
 			for _, tgt in ipairs(targets) do
-				-- stats now live on player attributes; keep the old Wellness child
-				-- as a fallback for servers that still use it
 				local w = tgt:FindFirstChild("Wellness")
-				local stat = (w and w:FindFirstChild(folder)) or folder
-				if ChangeValueRemote then
+				local stat = w and w:FindFirstChild(folder)
+				if stat and ChangeValueRemote then
 					ChangeValueRemote:FireServer(stat, amt, changeValueMode)
 					done += 1
 				end
@@ -3342,20 +3177,6 @@ createMasterUI = function()
 		end
 		hBtn.MouseButton1Click:Connect(function() applyWellness("Hunger", hungerBox) end)
 		tBtn.MouseButton1Click:Connect(function() applyWellness("Thirst", thirstBox) end)
-
-		local row2 = make("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1 }, wBody)
-		local function mkStatBtn(text, x, folder)
-			local b = make("TextButton", { Size = UDim2.new(0.235, 0, 1, 0), Position = UDim2.new(x, 0, 0, 0),
-				BackgroundColor3 = Color3.fromRGB(80, 70, 150), Font = Enum.Font.GothamBold, Text = text,
-				TextColor3 = T.Text, TextSize = 10, ClipsDescendants = true }, row2)
-			corner(b, 8); stroke(b, T.Stroke, 0.4)
-			b.MouseButton1Down:Connect(function() ripple(b) end)
-			b.MouseButton1Click:Connect(function() applyWellness(folder, hungerBox) end)
-		end
-		mkStatBtn("Protein", 0, "Protein")
-		mkStatBtn("Carbs", 0.255, "Carbs")
-		mkStatBtn("Fats", 0.51, "Fats")
-		mkStatBtn("Blood", 0.765, "Blood")
 
 		sectionTitle(p, "Server")
 		local srvRow = make("Frame", { Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1 }, p)
@@ -3434,7 +3255,7 @@ createMasterUI = function()
 		local throwNameBox = createTextBox(itemBody, "Throwable Name", "e.g. Obsidian Spear", currentThrowableName, function(v)
 			if v ~= "" then
 				currentThrowableName = v
-				canThrowItem(v)
+				applyThrowableStats(v)
 				refreshThrowPreview()
 				showNotification("Throwable set to: " .. v, 1.6)
 			end
@@ -3460,7 +3281,7 @@ createMasterUI = function()
 			if #entries == 0 then showNotification("No items indexed", 1.6); return end
 			openPicker("SELECT THROWABLE", entries, function(e)
 				currentThrowableName = e.value
-				canThrowItem(e.value)
+				applyThrowableStats(e.value)
 				throwNameBox.Text = e.value
 				refreshThrowPreview()
 				showNotification("Throwable set to: " .. e.value, 1.6)
@@ -3469,28 +3290,6 @@ createMasterUI = function()
 
 		createSlider(itemBody, "Item Count", 1, 80, throwCount, 1, function(v) throwCount = v end, "Items thrown per click")
 		createSlider(itemBody, "Throw Delay", 0.01, 1, throwDelay, 0.01, function(v) throwDelay = v end, "Delay between each spawned item")
-
-		createTextBox(itemBody, "Velocity Override (current item)", "e.g. 450 — blank keeps 350", "", function(v)
-			local n = tonumber(v)
-			if not n or n <= 0 then return end
-			canThrowItem(currentThrowableName)
-			local s = ItemStats[currentThrowableName]
-			if s then
-				s.Velocity = n
-				showNotification("Velocity -> " .. n, 1.3)
-			end
-		end, "Client-side flight speed only")
-
-		createTextBox(itemBody, "Damage Per Throw Override (current item)", "e.g. 100", "", function(v)
-			local n = tonumber(v)
-			if not n or n <= 0 then return end
-			canThrowItem(currentThrowableName)
-			local s = ItemStats[currentThrowableName]
-			if s then
-				s.DamagePerThrow = n
-				showNotification("DamagePerThrow -> " .. n, 1.3)
-			end
-		end, "Server computes the real hit; this drives the client-side numbers")
 
 		shapeDrop = createDropdown(itemBody, "Item Shape", {
 			{ text = "Box", value = "Box" },
@@ -3505,11 +3304,7 @@ createMasterUI = function()
 		redraw.MouseButton1Click:Connect(function() openShapeCanvas() end)
 		refreshThrowPreview()
 
-		local _, behBody = createExpandPanel(p, "Item Behaviour", "Powered throw, no-damage and no-visual modes")
-		createToggle(behBody, "Powered Throw (1.25x)", poweredThrow, function(v)
-			poweredThrow = v
-			showNotification(v and "Powered throw ON" or "Powered throw OFF", 1.4)
-		end, "Passes the new charged-throw flag so items fly 25% faster", false)
+		local _, behBody = createExpandPanel(p, "Item Behaviour", "No-damage and no-visual modes")
 		createToggle(behBody, "No Damaging Item", spearMode.visualOnly, function(v)
 			spearMode.visualOnly = v
 			if v then spearMode.noVisual = false end
@@ -3525,7 +3320,7 @@ createMasterUI = function()
 	end
 
 	------------------------------------------------
-	-- BUILDER PAGE
+	-- BUILDER PAGE (v2.2.0 structure system)
 	------------------------------------------------
 	do
 		local p = PAGE.Builder
@@ -3658,7 +3453,7 @@ createMasterUI = function()
 		holdUp.MouseButton1Down:Connect(function() startHold(function() nudge(0.15) end) end)
 		holdUp.MouseButton1Up:Connect(stopHold); holdUp.MouseLeave:Connect(stopHold)
 		holdDown.MouseButton1Down:Connect(function() startHold(function() nudge(-0.15) end) end)
-		holdDown.MouseButton1Up:Connect(stopHold); holdDown.MouseButton1Up:Connect(stopHold)
+		holdDown.MouseButton1Up:Connect(stopHold); holdDown.MouseLeave:Connect(stopHold)
 
 		local function rotDelta(d)
 			local r = buildState.Rotation
@@ -3702,7 +3497,6 @@ createMasterUI = function()
 		local function startBuild()
 			local nm = buildState.StructureName
 			if not nm or nm == "" then showNotification("Enter a structure name!", 1.6); return end
-			if not BuildPlaceRemote then showNotification("BuildPlace remote missing", 2); return end
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 			UserInputService.MouseIconEnabled = true
 			Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
@@ -3730,12 +3524,11 @@ createMasterUI = function()
 		local function placeBuild()
 			local ch = LocalPlayer.Character
 			local hrp = ch and ch:FindFirstChild("HumanoidRootPart"); if not hrp then return end
-			if not BuildPlaceRemote then showNotification("BuildPlace remote missing", 2); return end
-			-- prefer the live preview box so the placement matches what is shown
-			local cf = (buildState.BoundingBoxPart and buildState.BoundingBoxPart.Parent
-				and buildState.BoundingBoxPart.CFrame) or (hrp.CFrame * baseCFrame())
-			BuildPlaceRemote:FireServer(cf.Position, buildState.StructureName, buildState.Rotation.Y)
-			showNotification("Placed " .. buildState.StructureName, 1.4)
+			local cf = hrp.CFrame * baseCFrame()
+			if BuildPlaceRemote then
+				BuildPlaceRemote:FireServer(cf.Position, buildState.StructureName, buildState.Rotation.Y)
+				showNotification("Placed " .. buildState.StructureName, 1.4)
+			end
 			cancelBuild()
 		end
 
@@ -4135,51 +3928,6 @@ createMasterUI = function()
 		runSpread.MouseButton1Click:Connect(function() startSpreadAttack() end)
 
 		------------------------------------------------
-		-- RAGDOLL
-		------------------------------------------------
-		sectionTitle(p, "Ragdoll")
-		make("TextLabel", { Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium,
-			Text = "createRagdoll / disableRagdoll are exposed by the framework module now.",
-			TextColor3 = T.Dim, TextSize = 9, TextXAlignment = Enum.TextXAlignment.Left }, p)
-
-		local ragRow = make("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, p)
-		local function ragBtn(text, x, col, fn, tip)
-			local b = make("TextButton", { Size = UDim2.new(0.31, 0, 1, 0), Position = UDim2.new(x, 0, 0, 0),
-				BackgroundColor3 = col, Font = Enum.Font.GothamBold, Text = text, TextColor3 = T.Text,
-				TextSize = 10, ClipsDescendants = true }, ragRow)
-			corner(b, 8); local s = stroke(b, T.Stroke, 0.4); hover(b, col, T.Hover, s)
-			if tip then addTooltip(b, tip) end
-			b.MouseButton1Down:Connect(function() ripple(b) end)
-			b.MouseButton1Click:Connect(function() playClick(); fn() end)
-		end
-		ragBtn("Ragdoll Self", 0, Color3.fromRGB(120, 70, 190), function()
-			local ch = LocalPlayer.Character
-			if ch and type(Framework.createRagdoll) == "function" then
-				local ok, err = pcall(Framework.createRagdoll, ch)
-				showNotification(ok and "Ragdolled" or ("Ragdoll failed: " .. tostring(err)), 1.6)
-			end
-		end, "Force your own character to ragdoll")
-		ragBtn("Unragdoll Self", 0.345, Color3.fromRGB(38, 130, 75), function()
-			local ch = LocalPlayer.Character
-			if ch and type(Framework.disableRagdoll) == "function" then
-				pcall(Framework.disableRagdoll, ch)
-				showNotification("Recovered", 1.2)
-			end
-		end, "Restore your character")
-		ragBtn("Ragdoll Target(s)", 0.69, Color3.fromRGB(150, 60, 190), function()
-			local targets = resolveTargets(trapCfg.Targets)
-			if #targets == 0 then showNotification("No targets", 1.3); return end
-			local n = 0
-			for _, pl in ipairs(targets) do
-				local ch = pl.Character
-				if ch and type(Framework.createRagdoll) == "function" then
-					pcall(Framework.createRagdoll, ch); n += 1
-				end
-			end
-			showNotification("Ragdolled " .. n .. " target(s) (client-side)", 1.6)
-		end, "Ragdoll the trap target list")
-
-		------------------------------------------------
 		-- GOD WEAPON SIMULATION
 		------------------------------------------------
 		sectionTitle(p, "GOD WEAPON Simulation")
@@ -4474,7 +4222,6 @@ createMasterUI = function()
 					for k, v in pairs(flat) do
 						ItemStats[name][k] = parseValue(tostring(v), ItemStats[name][k])
 					end
-					applyThrowableStats(name)
 				end
 			end
 		end)
